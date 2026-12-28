@@ -1,0 +1,125 @@
+! ============================================================
+! X / Twitter
+! ============================================================
+
+! --- На весь экран, v4 от 2026-12-11, работает ---
+! Синтаксис uBlock: ##селектор:style(...), фигурные скобки не работают.
+x.com##div:has(> main):has(> aside):style(grid-template-columns: minmax(0, 1fr) !important; width: 100% !important; max-width: none !important)
+x.com##main:style(max-width: none !important; width: 100% !important; margin-left: 0 !important; margin-right: 0 !important)
+x.com##div[class*="x-timeline-max-width"]:style(max-width: none !important; width: 100% !important; margin-left: 0 !important; margin-right: 0 !important)
+
+! --- На весь экран, старый клиент X, обратная совместимость ---
+! Те же селекторы, что раньше растягивали старую версию, но в синтаксисе
+! uBlock :style(...), фигурные скобки uBlock игнорирует.
+! В новом клиенте primaryColumn и этих классов нет, правила просто не совпадут.
+! Личные сообщения не трогаем, там своя раскладка.
+x.com##div.r-113js5t:style(width: 100% !important; max-width: none !important)
+x.com##[data-testid="primaryColumn"]:not(:has([data-testid="dm-container"])):style(width: 100% !important; max-width: none !important; flex: 1 1 auto !important; min-width: 0 !important)
+x.com##[data-testid="primaryColumn"]:not(:has([data-testid="dm-container"])) > div:style(width: 100% !important; max-width: none !important)
+x.com##[data-testid="primaryColumn"]:not(:has([data-testid="dm-container"])) > div > div:style(width: 100% !important; max-width: none !important)
+x.com##main:not(:has([data-testid="dm-container"])) .r-1ye8kvj:style(width: 100% !important; max-width: none !important)
+x.com##main:not(:has([data-testid="dm-container"])) section[role="region"] > div:style(width: 100% !important; max-width: none !important)
+x.com##main:not(:has([data-testid="dm-container"])) section[role="region"] > div > div:style(width: 100% !important; max-width: none !important)
+
+! --- Правая колонка ---
+x.com##aside
+x.com##[data-testid="sidebarColumn"]
+
+! --- Левая навигация: Premium, Работа, Сообщества, Монетизация, Реклама ---
+x.com##[role="navigation"] > :is([href="/i/premium_sign_up"], [href="/i/verified-orgs-signup"], [href="/i/account_analytics"], [href="/jobs"], [href="/i/premium-business"], [href="/i/connect_people"], [href="/i/jf/creators/studio"])
+
+! --- Синяя точка уведомления на Главной ---
+x.com##[role="navigation"] [href="/home"] svg ~ *
+
+! --- Лишнее в выпадающем меню ---
+x.com##[role="menu"] [data-testid="Dropdown"] > * > :has([href*="//ads.x.com"], [href$="/creators/studio"], [href="/i/verified-orgs-signup"])
+
+! --- Блок Кого читать в ленте ---
+! Скрытие оставляет пустой промежуток, его закрывает Tampermonkey скрипт
+! x-hide-who-to-follow.user.js, без него будет дырка в ленте.
+x.com##li:has(a[href^="/i/connect_people"])
+x.com##li:has(> div h2):has-text(Кого читать)
+x.com##li:has(> div h2):has-text(Who to follow)
+
+! --- Старые правила от 24 авг. 2026, старый клиент X ---
+! Хешированные классы, в новом клиенте могут уже не совпадать, вреда нет.
+x.com##.r-ttdzmv.r-vacyoi.css-g5y9jx
+x.com##.r-1jocfgc.r-1l8l4mf.r-aqfbo4.css-g5y9jx > .r-1pi2tsx.css-g5y9jx
+x.com##.r-1jocfgc.r-1l8l4mf.r-aqfbo4.css-g5y9jx
+x.com##.r-1ye8kvj.r-13qz1uu.r-f8sm7e.css-g5y9jx > section.css-g5y9jx > .css-g5y9jx div.css-g5y9jx > .r-1ny4l3l.r-1adg3ll.css-g5y9jx > .css-g5y9jx > .r-1ny4l3l.r-3pj75a.r-1mmae3n.r-1wtj0ep.css-g5y9jx
+x.com##.r-1ye8kvj.r-13qz1uu.r-f8sm7e.css-g5y9jx > section.css-g5y9jx > .css-g5y9jx div.css-g5y9jx > .r-1ny4l3l.r-1adg3ll.css-g5y9jx > .css-g5y9jx > .r-1ny4l3l.r-6416eg.r-o7ynqc.r-1loqt21.r-3pj75a.r-1mmae3n.css-g5y9jx
+x.com##.r-1ye8kvj.r-13qz1uu.r-f8sm7e.css-g5y9jx > section.css-g5y9jx > .css-g5y9jx div.css-g5y9jx > .r-1ny4l3l.r-1adg3ll.css-g5y9jx > .css-g5y9jx > .r-1loqt21.r-1ny4l3l.r-6416eg.r-o7ynqc.r-3pj75a.r-w7s2jr.css-g5y9jx
+
+! --- От 24 нояб. 2026 ---
+x.com##.has-\[\[data-sidebar-fill\]\]\:h-\(--x-page-height\).\*\:shrink-0.\[--sidebar-pad\:--spacing\(6\)\].py-3.px-\(--sidebar-pad\).gap-4.flex-col.w-full.flex.top-\(--safe-area-top\).sticky
+
+! ============================================================
+! DeepL, только переводчик и словарь
+! ============================================================
+
+! --- Шапка, левая навигация, вкладки, правая панель, маркетинг, подвал ---
+www.deepl.com##.__topbar
+www.deepl.com##[data-testid="dl-header"]
+www.deepl.com##.__sidebar
+www.deepl.com##main > nav
+www.deepl.com##[data-layout-id="editor-layout-side-panel"]
+www.deepl.com##div[data-testid="translator"] > div:not([data-layout-id="mainSectionWrapper"])
+www.deepl.com##.__footer
+www.deepl.com##[data-testid="dl-footer"]
+
+! --- Переводчик на всю ширину ---
+www.deepl.com##[data-layout-id="mainSectionWrapper"] > div:style(max-width: none !important; padding-left: 0 !important; padding-right: 0 !important; margin-top: 0 !important)
+www.deepl.com##main:style(padding-top: 0 !important; padding-bottom: 0 !important)
+
+! Тёмная тема DeepL включается Tampermonkey скриптом deepl-dark-theme.user.js,
+! одним uBlock родную тему не включить.
+
+! ============================================================
+! Яндекс Переводчик
+! ============================================================
+
+translate.yandex.ru##.verticalMenuWrapper
+translate.yandex.ru##.verticalMenu
+translate.yandex.ru##.relatedContent-col_left.relatedContent-col
+translate.yandex.ru##.relatedContent
+translate.yandex.ru##.footer-content
+translate.yandex.ru##.popularTranslations
+translate.yandex.ru##.side-block
+
+! ============================================================
+! YouTube
+! ============================================================
+
+www.youtube.com##.ytd-rich-section-renderer.style-scope > .ytd-brand-video-shelf-renderer.style-scope
+www.youtube.com##ytd-rich-section-renderer.ytd-rich-grid-renderer.style-scope:nth-of-type(1)
+www.youtube.com##ytd-rich-section-renderer.ytd-rich-grid-renderer.style-scope:nth-of-type(2)
+www.youtube.com###sponsor-button
+
+! ============================================================
+! Остальные сайты
+! ============================================================
+
+! --- arena.ai ---
+arena.ai##.p-2.border.rounded-lg.overflow-hidden.bg-surface-primary.border-border-faint
+
+! --- chat.z.ai ---
+chat.z.ai##.svelte-1sqsazc.mt-13.gap-4.flex-col.flex.right-0.top-0.min-h-\[calc\(30cqw\)\].w-full.absolute.artifact-entrance
+
+! --- meta.ai ---
+www.meta.ai##.shrink-0.mt-auto.sm\:max-w-xl.pb-4.pt-3.px-6.max-w-3xl.w-full.\@container
+
+! --- gitflic.ru ---
+gitflic.ru##.js-single-banner-wrapper.sidebar-single-banner
+gitflic.ru##.js-carrusel-banner.sidebar-carrusel-banner
+
+! --- gatoga.ru ---
+gatoga.ru##.main__info
+
+! --- speedrun.com ---
+||frame-stack.speedrun.com/a/a7752339-62e5-46d5-ac0c-a49554be608c$image
+
+! --- codeberg.org ---
+codeberg.org##.donation-pretty.item
+
+! --- mail.yandex.com ---
+mail.yandex.com##.v_Xh56kh9h1tIj5qzU3lvfxo.vxWIz8V9Mh1tRh4bMTn98
