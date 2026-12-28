@@ -168,7 +168,7 @@
     {
       "action": "route",
       "name": "discord",
-      "outbound": "🇸🇪 Швеция",
+      "outbound": "🇪🇪 Эстония",
       "process_name": [
         "Discord.exe",
         "DiscordCanary.exe"
@@ -178,7 +178,7 @@
     {
       "action": "route",
       "name": "steam",
-      "outbound": "🇸🇪 Швеция",
+      "outbound": "🇪🇪 Эстония",
       "process_name": [
         "steam.exe",
         "steamwebhelper.exe"
