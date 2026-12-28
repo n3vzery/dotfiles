@@ -10,6 +10,10 @@ Backup of my personal configs.
 - `mpv/mpv.conf` - mpv player config
 - `throne/vibe-universal-regular.txt` - Throne routing profile Vibe Universal Regular, native export link, decoded copy in `throne/vibe-universal-regular.json`
 - `tampermonkey/instagram-threads-media-context-menu.user.js` - Tampermonkey userscript Instagram / Threads Media Context Menu 2.7.1
+- `tampermonkey/deepl-dark-theme.user.js` - Tampermonkey userscript DeepL dark theme 1.0.0
+- `tampermonkey/grab-gruvbox-material.user.js` - Tampermonkey userscript grab. Gruvbox Material 3.0.0
+- `tampermonkey/uwupad-soundpad-unlimited.user.js` - Tampermonkey userscript UwUpad Soundpad unlimited 1.0.0
+- `tampermonkey/x-hide-who-to-follow-no-gap.user.js` - Tampermonkey userscript X Hide Who to follow, no gap 1.0.0
 
 ## Installation
 
