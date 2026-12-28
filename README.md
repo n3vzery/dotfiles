@@ -9,6 +9,7 @@ Backup of my personal configs.
 - `nomacs/settings.ini` - nomacs Image Lounge settings
 - `mpv/mpv.conf` - mpv player config
 - `throne/vibe-universal-regular.txt` - Throne routing profile Vibe Universal Regular, native export link, decoded copy in `throne/vibe-universal-regular.json`
+- `tampermonkey/instagram-threads-media-context-menu.user.js` - Tampermonkey userscript Instagram / Threads Media Context Menu 2.5.0
 
 ## Installation
 
