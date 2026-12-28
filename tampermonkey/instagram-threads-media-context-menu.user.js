@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Instagram / Threads Media Context Menu
 // @namespace    local.media-context-menu
-// @version      2.5.0
+// @version      2.7.1
 // @description  Restore native right-click, selection and drag on Instagram and Threads photos and videos only.
 // @match        *://www.instagram.com/*
 // @match        *://www.threads.net/*
@@ -50,8 +50,10 @@
     return /^https?:\/\//i.test(url) ? url : '';
   }
 
-  function harvestMediaObject(node, context, depth) {
+  function harvestMediaObject(node, context, depth, seen = new WeakSet()) {
     if (!node || typeof node !== 'object' || depth > 14) return;
+    if (seen.has(node)) return;
+    seen.add(node);
     const ctx = { ...context };
     if (node.pk || node.id || node.media_id || node.mediaId) {
       ctx.mediaId = String(node.pk || node.id ||
@@ -59,7 +61,9 @@
     }
     if (node.code || node.shortcode) {
       ctx.shortcode = String(node.code || node.shortcode);
+      ctx.code = ctx.shortcode;
     }
+    if (node.pk) ctx.pk = String(node.pk);
     const owner = node.owner || node.user || node.author;
     if (owner && typeof owner === 'object' && owner.username) {
       ctx.owner = String(owner.username).toLowerCase();
@@ -116,8 +120,62 @@
 
     for (const value of Object.values(node)) {
       if (value && typeof value === 'object') {
-        harvestMediaObject(value, ctx, depth + 1);
+        harvestMediaObject(value, ctx, depth + 1, seen);
       }
+    }
+  }
+
+
+  function harvestTextUrls(text) {
+    // Relay/SSR chunks and embed HTML are not clean JSON. Extract
+    // .mp4 URLs with the nearest preceding code/pk/username in the
+    // same chunk so they stay indexed by identity, not global.
+    const unescaped = text
+      .replace(/\\u0026/g, '&')
+      .replace(/\\\//g, '/')
+      .replace(/&amp;/g, '&')
+      .replace(/\\"/g, '"');
+    const urlPattern = /https?:\/\/[^\s"'<>\\]+?\.mp4(?:\?[^\s"'<>\\]*)?/gi;
+    let match;
+    while ((match = urlPattern.exec(unescaped)) !== null) {
+      const before = unescaped.slice(
+        Math.max(0, match.index - 3000), match.index);
+      const code = [...before.matchAll(
+        /"(?:code|shortcode)"\s*:\s*"([A-Za-z0-9_-]+)"/g)].pop();
+      const pk = [...before.matchAll(
+        /"(?:pk|media_id|mediaId)"\s*:\s*"?(\d+)"?/g)].pop();
+      const owner = [...before.matchAll(
+        /"username"\s*:\s*"([A-Za-z0-9._]+)"/g)].pop();
+      const width = [...before.matchAll(
+        /"(?:original_width|width)"\s*:\s*(\d+)/g)].pop();
+      const height = [...before.matchAll(
+        /"(?:original_height|height)"\s*:\s*(\d+)/g)].pop();
+      rememberCapturedMedia({
+        url: cleanMediaUrl(match[0]),
+        shortcode: code ? code[1] : '',
+        code: code ? code[1] : '',
+        mediaId: pk ? pk[1] : '',
+        pk: pk ? pk[1] : '',
+        owner: owner ? owner[1].toLowerCase() : '',
+        width: width ? Number(width[1]) : 0,
+        height: height ? Number(height[1]) : 0
+      });
+    }
+  }
+
+  function scanWindowPayloads() {
+    // Post-hydration globals: __additionalDataLoaded data,
+    // __initialData, relay/SSR stores. Only same-page objects with
+    // media-shaped keys are harvested, with cycle protection.
+    const names = Object.getOwnPropertyNames(window).filter((name) =>
+      /additionalData|initialData|relay|ssr|__data/i.test(name));
+    for (const name of names.slice(0, 40)) {
+      try {
+        const value = window[name];
+        if (value && typeof value === 'object') {
+          harvestMediaObject(value, {}, 0);
+        }
+      } catch { /* Some globals throw on access. */ }
     }
   }
 
@@ -128,7 +186,10 @@
     }
     try {
       harvestMediaObject(JSON.parse(text), {}, 0);
-    } catch { /* Not JSON, or a partial/streamed body. */ }
+    } catch {
+      // Relay/SSR chunk or embed HTML, not clean JSON.
+      harvestTextUrls(text);
+    }
   }
 
   function installCaptureHooks() {
@@ -446,6 +507,8 @@
     if (scanTimer) return;
     scanTimer = setTimeout(() => {
       scanTimer = 0;
+      scanInlinePayloads();
+      scanWindowPayloads();
       scanVisibleMedia();
     }, 180);
   }
@@ -472,6 +535,7 @@
 
   function videoIdentity(video) {
     const identity = {
+      mediaId: '',
       shortcode: '',
       owner: '',
       width: video.videoWidth || 0,
@@ -495,13 +559,93 @@
     const pagePost = location.pathname.match(
       /\/(?:p|reel|reels|tv)\/([A-Za-z0-9_-]+)/);
     if (pagePost) identity.shortcode = pagePost[1];
+    // Media ID from the element/container dataset or nearby links,
+    // for direct post/reel pages where hooks missed the response.
+    const idSources = [
+      video.dataset.mediaId, video.dataset.media_id,
+      video.getAttribute('data-media-id'),
+      container.dataset?.mediaId, container.dataset?.media_id
+    ];
+    for (const link of links) {
+      const href = link.getAttribute('href') || '';
+      const idMatch = href.match(/[?&](?:media_id|mediaId)=(\d+)/);
+      if (idMatch) idSources.push(idMatch[1]);
+    }
+    const pageId = location.search.match(/[?&](?:media_id|mediaId)=(\d+)/);
+    if (pageId) idSources.push(pageId[1]);
+    identity.mediaId = String(idSources.find(Boolean) || '');
     return identity;
+  }
+
+
+  const scannedInlineScripts = new WeakMap();
+
+  function scanInlinePayloads() {
+    // Direct /p/<shortcode>/ and /reel/<shortcode>/ loads often put
+    // the media JSON in inline hydration scripts before any fetch
+    // or XHR hook can see it. Harvest those payloads on demand.
+    let budget = 12000000;
+    const scripts = document.querySelectorAll(
+      'script[type="application/json"], ' +
+      'script[type="application/ld+json"], script:not([src])');
+    for (const script of scripts) {
+      const text = script.textContent || '';
+      if (!text || text.length > 8000000) continue;
+      if (!/video_versions|video_url|playback_url|dash_manifest/.test(text)) {
+        continue;
+      }
+      if (scannedInlineScripts.get(script) === text.length) continue;
+      scannedInlineScripts.set(script, text.length);
+      budget -= text.length;
+      if (budget < 0) break;
+      harvestResponseText(text);
+    }
+  }
+
+  function performanceMp4Url(video, identity) {
+    // Performance resources have no identity fields, so a CDN .mp4
+    // is used only when the URL itself carries the shortcode, media
+    // ID or owner, or when this is a direct post/reel page with a
+    // single visible large video and a single distinct .mp4
+    // resource. Anything ambiguous resolves to no URL.
+    let entries = [];
+    try {
+      entries = performance.getEntriesByType('resource')
+        .filter((entry) => /\.mp4(?:\?|$)/i.test(entry.name));
+    } catch { return ''; }
+    const urls = [...new Set(entries.map((entry) => entry.name))];
+    if (!urls.length) return '';
+
+    const needles = [identity.shortcode, identity.mediaId, identity.owner]
+      .filter(Boolean).map((value) => value.toLowerCase());
+    const labelled = urls.filter((url) =>
+      needles.some((needle) => url.toLowerCase().includes(needle)));
+    if (labelled.length === 1) return labelled[0];
+    if (labelled.length > 1) return '';
+
+    const directPage = /\/(?:p|reel|reels|tv)\/[A-Za-z0-9_-]+/.test(
+      location.pathname);
+    if (!directPage || urls.length !== 1) return '';
+    const largeVideos = [...document.querySelectorAll('video')]
+      .filter((el) => {
+        const rect = el.getBoundingClientRect();
+        return rect.width >= 100 && rect.height >= 100 && isVisible(el);
+      });
+    return largeVideos.length === 1 && largeVideos[0] === video ?
+      urls[0] : '';
   }
 
   function matchedCapturedUrl(video) {
     const identity = videoIdentity(video);
+    scanInlinePayloads();
     const identified = capturedMedia.filter((entry) => !entry.unidentified);
-    if (!identified.length) return '';
+
+    // Exact media ID, when the page or DOM exposes one.
+    if (identity.mediaId) {
+      const byId = identified.filter(
+        (entry) => entry.mediaId === identity.mediaId);
+      if (byId.length) return byId[0].url;
+    }
 
     // Strongest: exact shortcode from the post/reel link or URL.
     if (identity.shortcode) {
@@ -530,7 +674,10 @@
       const urls = [...new Set(timed.map((entry) => entry.url))];
       if (urls.length === 1) return urls[0];
     }
-    return '';
+
+    // Direct post/reel page fallback: performance resources,
+    // filtered by shortcode/media ID/owner or single-video context.
+    return performanceMp4Url(video, identity);
   }
 
   function resolveMenuVideoUrl(video) {
@@ -540,6 +687,118 @@
     const direct = resolvedVideoUrl(video);
     if (direct) return direct;
     return matchedCapturedUrl(video);
+  }
+
+
+  const lookupAttempted = new Set();
+
+  async function lookupDirectPostUrl(video) {
+    // Same-origin metadata fallback, direct /p/ or /reel/ views
+    // only, and only when nothing was captured yet for this
+    // shortcode. Embed HTML and the legacy JSON view are parsed
+    // with the same identity-indexed harvesters; validation before
+    // saving is unchanged.
+    const identity = videoIdentity(video);
+    const shortcode = identity.shortcode;
+    if (!shortcode) return '';
+    if (!/\/(?:p|reel|reels|tv)\/[A-Za-z0-9_-]+/.test(location.pathname)) {
+      return '';
+    }
+    if (lookupAttempted.has(shortcode)) return matchedCapturedUrl(video);
+    lookupAttempted.add(shortcode);
+
+    const kind = /\/reel/.test(location.pathname) ? 'reel' : 'p';
+    // Shortcode decodes deterministically to the numeric media ID,
+    // which unlocks the same-origin media info API even when the
+    // embed page returns a broken-link shell.
+    const alphabet =
+      'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    let mediaId = identity.mediaId || '';
+    if (!mediaId) {
+      let value = 0n;
+      for (const char of shortcode) {
+        const digit = alphabet.indexOf(char);
+        if (digit < 0) { value = 0n; break; }
+        value = value * 64n + BigInt(digit);
+      }
+      if (value > 0n) mediaId = value.toString();
+    }
+    const endpoints = [
+      ...(mediaId ? [{
+        url: `${location.origin}/api/v1/media/${mediaId}/info/`,
+        headers: {
+          'X-IG-App-ID': '936619743392459',
+          'X-Requested-With': 'XMLHttpRequest'
+        }
+      }] : []),
+      {
+        url: `${location.origin}/${kind}/${shortcode}/embed/`,
+        headers: { 'X-Requested-With': 'XMLHttpRequest' }
+      },
+      {
+        url: `${location.origin}/${kind}/${shortcode}/?__a=1&__d=dis`,
+        headers: { 'X-Requested-With': 'XMLHttpRequest' }
+      }
+    ];
+    for (const endpoint of endpoints) {
+      try {
+        const response = await fetch(endpoint.url, {
+          credentials: 'include',
+          headers: endpoint.headers
+        });
+        if (!response.ok) continue;
+        const text = await response.text();
+        harvestResponseText(text);
+        harvestTextUrls(text);
+        // The embed/API endpoint itself is addressed by this exact
+        // shortcode, so every .mp4 in its response belongs to this
+        // post even when the chunk carries no nearby code/pk/owner
+        // for the identity matcher. Tag them explicitly; without
+        // this the matcher rejected the harvested URL and the menu
+        // fell back to "No direct video URL exposed (blob/MSE)".
+        const unescaped = text
+          .replace(/\\u0026/g, '&')
+          .replace(/\\\//g, '/')
+          .replace(/&amp;/g, '&')
+          .replace(/\\"/g, '"');
+        const mp4Urls = [...new Set(
+          [...unescaped.matchAll(
+            /https?:\/\/[^\s"'<>\\]+?\.mp4(?:\?[^\s"'<>\\]*)?/gi)]
+            .map((match) => cleanMediaUrl(match[0]))
+            .filter(Boolean))];
+        for (const mp4Url of mp4Urls) {
+          rememberCapturedMedia({
+            url: mp4Url,
+            shortcode,
+            code: shortcode,
+            mediaId: identity.mediaId || '',
+            pk: identity.mediaId || '',
+            owner: identity.owner || '',
+            width: identity.width || 0,
+            height: identity.height || 0,
+            duration: identity.duration || 0
+          });
+        }
+        const matched = matchedCapturedUrl(video);
+        if (matched) return matched;
+      } catch { /* Try the next same-origin endpoint. */ }
+    }
+    return matchedCapturedUrl(video);
+  }
+
+  async function resolveOrLookup(video, x, y) {
+    const resolved = resolveMenuVideoUrl(video);
+    if (resolved) {
+      showBlobVideoFallback(video, x, y);
+      return;
+    }
+    showStatusNotice('Resolving video URL...');
+    const lookedUp = await lookupDirectPostUrl(video);
+    if (lookedUp) {
+      showBlobVideoFallback(video, x, y);
+    } else {
+      showStatusNotice('No direct video URL exposed (blob/MSE)');
+    }
   }
 
   function showStatusNotice(text) {
@@ -856,11 +1115,7 @@
           event.stopPropagation();
           // Custom overlay menu only when a valid URL resolved;
           // otherwise a brief status notice and no broken download.
-          if (resolveMenuVideoUrl(video)) {
-            showBlobVideoFallback(video, event.clientX, event.clientY);
-          } else {
-            showStatusNotice('No direct video URL exposed (blob/MSE)');
-          }
+          void resolveOrLookup(video, event.clientX, event.clientY);
           return;
         }
       }
@@ -870,20 +1125,14 @@
       if (type === 'contextmenu' &&
           event.target.tagName === 'VIDEO' &&
           isBlobVideo(event.target)) {
-        if (resolveMenuVideoUrl(event.target)) {
-          // Native menu would hide "Save video as..." for blob/MSE,
-          // but a matched CDN URL makes Download video possible.
-          event.preventDefault();
-          event.stopPropagation();
-          showBlobVideoFallback(
-            event.target, event.clientX, event.clientY);
-          return;
-        }
-        // No valid URL resolved: suppress the custom overlay menu,
-        // show the status notice, and let the native video menu
-        // (Play, Mute, Fullscreen, PiP) open instead.
+        // Native menu would hide "Save video as..." for blob/MSE.
+        // Resolve from captured payloads first, then the same-origin
+        // direct-post lookup; custom menu only with a valid URL,
+        // otherwise the status notice and no broken download.
+        event.preventDefault();
         event.stopPropagation();
-        showStatusNotice('No direct video URL exposed (blob/MSE)');
+        void resolveOrLookup(
+          event.target, event.clientX, event.clientY);
         return;
       }
 
@@ -920,7 +1169,45 @@
   addEventListener('resize', scheduleScan, { passive: true });
   addEventListener('popstate', scheduleScan);
 
+
+  let extractionTimers = [];
+
+  function rerunExtraction() {
+    // Direct post/reel navigation and profile-modal opening are
+    // SPA transitions: payloads and DOM arrive after the URL
+    // change, so extract now and again as hydration settles.
+    scanInlinePayloads();
+    scanWindowPayloads();
+    scheduleScan();
+    for (const timer of extractionTimers) clearTimeout(timer);
+    extractionTimers = [300, 1000, 2500].map((delay) =>
+      setTimeout(() => {
+        scanInlinePayloads();
+        scanWindowPayloads();
+        scheduleScan();
+      }, delay));
+  }
+
+  function installNavigationHooks() {
+    for (const method of ['pushState', 'replaceState']) {
+      const original = history[method];
+      history[method] = function (...args) {
+        const result = original.apply(this, args);
+        rerunExtraction();
+        return result;
+      };
+    }
+    addEventListener('popstate', rerunExtraction);
+  }
+
   cleanupDownloaderArtifacts();
+  if (document.readyState === 'loading') {
+    addEventListener('DOMContentLoaded', scanInlinePayloads,
+      { once: true });
+  } else {
+    scanInlinePayloads();
+  }
+  installNavigationHooks();
   scheduleScan();
   setInterval(scanVisibleMedia, 2000);
   new MutationObserver(scheduleScan)
