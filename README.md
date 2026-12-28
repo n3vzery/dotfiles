@@ -12,4 +12,4 @@ Backup of my personal configs.
 
 ## Installation
 
-- Throne profile `throne/vibe-universal-regular.json`: a subscription via [BlackToysRobot](https://t.me/BlackToysRobot?start=ref_u9RNVA47XY) (referral link) is required for the profile to work.
+- Throne profile `throne/vibe-universal-regular.json`: a subscription via [BlackToysRobot](https://t.me/BlackToysRobot?start=ref_u9RNVA47XY) is required for the profile to work.
